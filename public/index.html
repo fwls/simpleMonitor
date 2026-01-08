@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>监控系统 - 现代化管理后台</title>
+    
+    <!-- React -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    
+    <!-- Babel for JSX transformation -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <!-- Ant Design -->
+    <script src="https://unpkg.com/dayjs/dayjs.min.js"></script>
+    <script src="https://unpkg.com/dayjs/plugin/relativeTime.js"></script>
+    <script>dayjs.extend(window.dayjs_plugin_relativeTime)</script>
+    <script src="https://unpkg.com/dayjs/locale/zh-cn.js"></script>
+    <script>dayjs.locale('zh-cn')</script>
+    <script src="https://unpkg.com/antd@5.12.3/dist/antd.min.js"></script>
+    <link rel="stylesheet" href="https://unpkg.com/antd@5.12.3/dist/reset.css">
+    
+    <!-- Icons -->
+    <script src="https://unpkg.com/@ant-design/icons/dist/index.umd.min.js"></script>
+    
+    <!-- Axios -->
+    <script src="https://unpkg.com/axios/dist/axios.min.js"></script>
+    
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
+                'Microsoft YaHei', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+            background-color: #f0f2f5;
+        }
+        #root {
+            min-height: 100vh;
+        }
+        .ant-layout-sider {
+            background: #001529 !important;
+        }
+        .ant-menu-dark.ant-menu-inline .ant-menu-item-selected {
+            background-color: #1890ff !important;
+        }
+        .status-badge {
+            display: inline-block;
+            padding: 4px 12px;
+            border-radius: 4px;
+            font-size: 12px;
+            font-weight: 500;
+        }
+        .status-success {
+            background: #f6ffed;
+            color: #52c41a;
+            border: 1px solid #b7eb8f;
+        }
+        .status-failure {
+            background: #fff2f0;
+            color: #ff4d4f;
+            border: 1px solid #ffccc7;
+        }
+        .status-pending {
+            background: #e6f7ff;
+            color: #1890ff;
+            border: 1px solid #91d5ff;
+        }
+        .monitor-card {
+            margin-bottom: 16px;
+        }
+        .stat-card {
+            text-align: center;
+            padding: 20px;
+        }
+        .stat-value {
+            font-size: 28px;
+            font-weight: bold;
+            color: #1890ff;
+        }
+        .stat-label {
+            color: #666;
+            margin-top: 8px;
+        }
+        .code-editor {
+            font-family: 'Courier New', monospace;
+            background: #f5f5f5;
+            padding: 8px;
+            border-radius: 4px;
+            border: 1px solid #d9d9d9;
+            min-height: 100px;
+        }
+        .websocket-indicator {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            padding: 8px 16px;
+            border-radius: 20px;
+            font-size: 12px;
+            z-index: 1000;
+        }
+        .ws-connected {
+            background: #f6ffed;
+            color: #52c41a;
+            border: 1px solid #b7eb8f;
+        }
+        .ws-disconnected {
+            background: #fff2f0;
+            color: #ff4d4f;
+            border: 1px solid #ffccc7;
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+    
+    <script>
+        // 初始化全局变量
+        const { useState, useEffect, useCallback, useMemo } = React;
+        const { 
+            Layout, Menu, Card, Button, Table, Form, Input, Select, Switch, 
+            Modal, message, Tag, Space, Statistic, Row, Col, Typography,
+            Divider, Tabs, Alert, Tooltip, Badge, Spin, Timeline, Popconfirm,
+            Descriptions, Rate, Progress, Steps, notification, Drawer,
+            InputNumber, TimePicker, DatePicker, Radio, Checkbox, Collapse,
+            Avatar, Dropdown, Breadcrumb, Empty, Result, ConfigProvider
+        } = antd;
+        const {
+            DashboardOutlined, ApiOutlined, BellOutlined, SettingOutlined,
+            PlusOutlined, EditOutlined, DeleteOutlined, PlayCircleOutlined,
+            PauseCircleOutlined, CheckCircleOutlined, CloseCircleOutlined,
+            ClockCircleOutlined, ThunderboltOutlined, MailOutlined,
+            LinkOutlined, HistoryOutlined, AlertOutlined, FileTextOutlined,
+            BulbOutlined, BarChartOutlined, LogoutOutlined, UserOutlined,
+            ReloadOutlined, EyeOutlined, StopOutlined, SearchOutlined,
+            FilterOutlined, CopyOutlined, DownOutlined, UpOutlined,
+            RightOutlined, LeftOutlined, MenuFoldOutlined, MenuUnfoldOutlined,
+            LockOutlined
+        } = icons;
+
+        const { Header, Sider, Content } = Layout;
+        const { Title, Text, Paragraph } = Typography;
+        const { TextArea } = Input;
+        const { Option } = Select;
+        const { Panel } = Collapse;
+
+        // API配置
+        const API_BASE = window.location.origin + '/api';
+        
+        // 创建axios实例
+        const api = axios.create({
+            baseURL: API_BASE,
+            timeout: 10000
+        });
+
+        // 请求拦截器
+        api.interceptors.request.use(
+            config => {
+                const token = localStorage.getItem('token');
+                if (token) {
+                    config.headers.Authorization = `Bearer ${token}`;
+                }
+                return config;
+            },
+            error => Promise.reject(error)
+        );
+
+        // 响应拦截器
+        api.interceptors.response.use(
+            response => response,
+            error => {
+                if (error.response?.status === 401) {
+                    localStorage.removeItem('token');
+                    localStorage.removeItem('user');
+                    window.location.reload();
+                }
+                return Promise.reject(error);
+            }
+        );
+
+        // WebSocket连接
+        let ws = null;
+        let wsReconnectTimer = null;
+
+        const connectWebSocket = (onMessage) => {
+            const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+            const wsUrl = `${protocol}//${window.location.host}/ws`;
+            
+            try {
+                ws = new WebSocket(wsUrl);
+                
+                ws.onopen = () => {
+                    console.log('WebSocket connected');
+                    if (wsReconnectTimer) {
+                        clearTimeout(wsReconnectTimer);
+                        wsReconnectTimer = null;
+                    }
+                };
+                
+                ws.onmessage = (event) => {
+                    try {
+                        const data = JSON.parse(event.data);
+                        if (onMessage) onMessage(data);
+                    } catch (error) {
+                        console.error('WebSocket message parse error:', error);
+                    }
+                };
+                
+                ws.onerror = (error) => {
+                    console.error('WebSocket error:', error);
+                };
+                
+                ws.onclose = () => {
+                    console.log('WebSocket disconnected');
+                    // 5秒后重连
+                    wsReconnectTimer = setTimeout(() => {
+                        console.log('Reconnecting WebSocket...');
+                        connectWebSocket(onMessage);
+                    }, 5000);
+                };
+            } catch (error) {
+                console.error('WebSocket connection error:', error);
+            }
+        };
+
+        const disconnectWebSocket = () => {
+            if (ws) {
+                ws.close();
+                ws = null;
+            }
+            if (wsReconnectTimer) {
+                clearTimeout(wsReconnectTimer);
+                wsReconnectTimer = null;
+            }
+        };
+    </script>
+    
+    <!-- 加载组件加载器 -->
+    <script src="./loader.js"></script>
+    
+    <!-- 加载主应用 -->
+    <script src="./app.js"></script>
+    
+    <!-- 启动应用 -->
+    <script type="text/babel">
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(React.createElement(window.MonitorApp));
+    </script>
+</body>
+</html>
